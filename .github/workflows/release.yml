@@ -20,4 +20,6 @@ jobs:
         run: |
           git archive --prefix=connectattendance/ --format=zip -o connectattendance.zip HEAD
           unzip -t connectattendance.zip
-          gh release create v0.1.0-beta connectattendance.zip --target "$GITHUB_SHA" --prerelease --title "گزارش حضور و غیاب 0.1.0 beta" --notes "Moodle 5.0.1 · Requires mod_adobeconnect. Verify live transactions on your Adobe server before operational use."
+          php tests/update.php connectattendance.zip
+          test "$GITHUB_REF_TYPE" = tag
+          gh release create "$GITHUB_REF_NAME" connectattendance.zip --verify-tag --prerelease --title "گزارش حضور و غیاب $GITHUB_REF_NAME" --notes-file RELEASE.md
