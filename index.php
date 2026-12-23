@@ -1,0 +1,199 @@
+<?php
+use local_connectattendance\source;
+use local_connectattendance\calculator;
+
+require_once('../../config.php');
+require_once($CFG->dirroot.'/mod/adobeconnect/locallib.php');
+require_once($CFG->dirroot.'/mod/adobeconnect/connect_class.php');
+require_once($CFG->dirroot.'/mod/adobeconnect/connect_class_dom.php');
+require_once(__DIR__.'/output.php');
+
+$id = required_param('id', PARAM_INT);
+$cm = get_coursemodule_from_id('adobeconnect', $id, 0, false, MUST_EXIST);
+$course = get_course($cm->course);
+require_login($course, true, $cm);
+$ctx = context_module::instance($id);
+$cm = get_fast_modinfo($course)->get_cm($id);
+require_capability('local/connectattendance:view', $ctx);
+$can = fn($name) => has_capability('local/connectattendance:'.$name,$ctx);
+$key = optional_param('session','',PARAM_ALPHANUM);
+$uid = optional_param('student',0,PARAM_INT);
+$state = optional_param('state','',PARAM_ALPHA);
+$refresh = optional_param('refresh',0,PARAM_BOOL);
+$export = optional_param('xlsx',0,PARAM_BOOL);
+$save = optional_param('save',0,PARAM_BOOL);
+$filter = optional_param('status',-1,PARAM_INT);
+$search = trim(optional_param('q','',PARAM_TEXT));
+$sort = optional_param('sort','name',PARAM_ALPHA);
+$from = optional_param('from','',PARAM_TEXT);
+$to = optional_param('to','',PARAM_TEXT);
+if ($uid) {
+    require_capability('local/connectattendance:individual',$ctx);
+}
+foreach (['refresh'=>$refresh,'edit'=>$save,'export'=>$export] as $cap=>$requested) {
+    if ($requested) {
+        require_capability('local/connectattendance:'.$cap,$ctx);
+        require_sesskey();
+    }
+}
+$base = '/local/connectattendance/index.php';
+$args = ['id'=>$id,'session'=>$key,'student'=>$uid] + compact('state','from','to','sort') + ['q'=>$search,'status'=>$filter];
+$url = fn($extra=[]) => new moodle_url($base,$extra+$args);
+$PAGE->set_url($url());
+$PAGE->set_context($ctx);
+$PAGE->set_title('گزارش حضور و غیاب');
+$PAGE->set_heading($course->fullname);
+$cfg = get_config('local_connectattendance');
+$limits = [(int)($cfg->full??80),(int)($cfg->partial??50),(int)($cfg->low??10)];
+$now = time();
+$tz = new DateTimeZone('Asia/Tehran');
+$clock = fn($t) => $t ? (new DateTimeImmutable('@'.$t))->setTimezone($tz)->format('H:i:s') : '—';
+$jalali = new IntlDateFormatter('fa_IR@calendar=persian',0,0,$tz,IntlDateFormatter::TRADITIONAL,'EEEE d MMMM yyyy');
+$date = fn($t) => $jalali->format($t);
+$api = new source($refresh,$now);
+$users = get_enrolled_users($ctx,'',0,'u.id,u.firstname,u.lastname,u.username,u.email','u.lastname,u.firstname',0,0,true);
+$eligible = (new core_availability\info_module($cm))->filter_user_list($users);
+$teachers = [];
+foreach (['editingteacher','teacher'] as $type) {
+    foreach (get_archetype_roles($type) as $role) {
+        $teachers += get_role_users($role->id,$ctx,true,'u.id','u.id');
+    }
+}
+$roles = array_keys(get_archetype_roles('student'));
+$students = [];
+foreach ($roles as $role) {
+    $students += get_role_users($role,$ctx,true,'u.id','u.id');
+}
+$users = array_intersect_key($users,$teachers) + array_intersect_key($eligible,$students);
+$allowed = groups_get_activity_allowed_groups($cm);
+$restricted = groups_get_activity_groupmode($cm) == SEPARATEGROUPS && !has_capability('moodle/site:accessallgroups',$ctx);
+$names = $logins = $groups = $sessions = $people = $errors = $rows = $missing = [];
+foreach ($users as $u) {
+    $g = groups_get_user_groups($course->id,$u->id,true);
+    $groupids = $g[$cm->groupingid] ?? [];
+    if ($restricted) {
+        $groupids = array_intersect($groupids,array_keys($allowed));
+    }
+    $shared = isset($teachers[$u->id]) && !$restricted && empty($g[0]);
+    if (!$shared && (($restricted || $cm->groupingid) && !$groupids || !isset($eligible[$u->id]))) {
+        continue;
+    }
+    $u->kind = isset($teachers[$u->id]) ? 'معلم' : 'دانش‌آموز';
+    $u->shared = $shared;
+    $groups[$u->id] = $groupids;
+    $names[$u->id] = $u->kind.' · '.$u->lastname.'، '.$u->firstname.' ('.$u->username.')';
+    $logins[$u->id] = mb_strtolower(trim(set_username($u->username,$u->email)));
+}
+$duplicates = array_count_values($logins);
+$rooms = $DB->get_records('adobeconnect_meeting_groups',['instanceid'=>$cm->instance]);
+foreach ($rooms as $room) {
+    $gid = (int)$room->groupid;
+    if ($gid && ($restricted || $cm->groupingid) && !isset($allowed[$gid])) {
+        continue;
+    }
+    $members = array_keys(array_filter($groups, fn($ids,$i)=>!$gid || in_array($gid,$ids) || $users[$i]->shared, ARRAY_FILTER_USE_BOTH));
+    foreach ($members as $member) {
+        $people[$member] = $names[$member];
+    }
+    if ($uid && !in_array($uid,$members)) {
+        continue;
+    }
+    try {
+        $list = $api->sessions((int)$room->meetingscoid, ($state==='live' || $key || $uid) ? 0 : 60*($cfg->minutes??15));
+        foreach ($list as $k=>$s) {
+            $sessions[$k] = $s + ['members'=>$members,'room'=>$gid ? groups_get_group_name($gid) : $cm->name];
+        }
+    } catch (Throwable $e) {
+        $errors[] = 'دریافت فهرست جلسات از ادوبی ناموفق بود. اتصال و دسترسی گزارش را بررسی کنید.';
+    }
+}
+uasort($sessions,fn($x,$y)=>$y['a']<=>$x['a']);
+$windows = $DB->get_records('local_connectattendance',['cmid'=>$id]);
+$hours = array_column($windows,'id','sessionkey');
+if ($save && isset($sessions[$key]) && data_submitted()) {
+    $s = $sessions[$key];
+    $day = (new DateTimeImmutable('@'.$s['a']))->setTimezone($tz);
+    $read = function($field) use ($day) {
+        $value = required_param($field, PARAM_RAW_TRIMMED);
+        if (!preg_match('/^([01]\\d|2[0-3]):([0-5]\\d)(?::([0-5]\\d))?$/D',$value,$m)) {
+            throw new invalid_parameter_exception('ساعت نامعتبر');
+        }
+        return $day->setTime($m[1],$m[2],$m[3]??0)->getTimestamp();
+    };
+    $a = $read('start');
+    $b = $read('end');
+    if ($b <= $a || $b <= $s['a'] || ($s['b'] && $a >= $s['b'])) {
+        $errors[] = 'پایان باید بعد از شروع باشد و بازه با جلسه هم‌پوشانی داشته باشد.';
+    } else {
+        $record = (object)['cmid'=>$id,'sessionkey'=>$key,'timestart'=>$a,'timeend'=>$b];
+        if (isset($hours[$key])) {
+            $record->id = $hours[$key];
+            $DB->update_record('local_connectattendance',$record);
+        } else {
+            $DB->insert_record('local_connectattendance',$record);
+        }
+        $api->close();
+        redirect($url());
+    }
+}
+$visible = [];
+foreach ($sessions as $k=>$s) {
+    $day = (new DateTimeImmutable('@'.$s['a']))->setTimezone($tz)->format('Y-m-d');
+    if ($key ? $key !== $k : (($from && $day<$from) || ($to && $day>$to) ||
+            ($state==='live' && $s['b']) || ($state==='done' && !$s['b']))) {
+        continue;
+    }
+    $visible[$k] = $s;
+    if (!$uid && !$key) {
+        continue;
+    }
+    $w = $windows[$hours[$k]??0] ?? null;
+    if (!$w) {
+        $missing[$k] = 'ساعت رسمی وارد نشده است. برای محاسبه، ساعت جلسه را ثبت کنید.';
+        continue;
+    }
+    $start = (int)$w->timestart;
+    $end = $s['b'] ? (int)$w->timeend : min($now,(int)$w->timeend);
+    if ($end <= $start) {
+        $missing[$k] = 'هنوز زمان رسمی کلاس شروع نشده است.';
+        continue;
+    }
+    try {
+        $events = $api->events($k,$s,DAYSECS*($cfg->days??30));
+        if ($s['b'] && !array_intersect_key($events,$duplicates)) {
+            throw new RuntimeException();
+        }
+        foreach ($uid ? [$uid] : $s['members'] as $i) {
+            $user = $users[$i];
+            $login = $logins[$i];
+            if (!$login || $duplicates[$login]>1) {
+                $errors[] = $names[$i].' — شناسه ورود مبهم است. نیاز به بررسی دارد.';
+                continue;
+            }
+            $r = calculator::evaluate($events[$login]??[],$start,$end,$limits);
+            if (($filter>=0 && $filter!==$r['status']) || ($search!=='' && mb_stripos($names[$i],$search)===false)) {
+                continue;
+            }
+            $rows[] = $r + compact('user','s','start','end','k');
+        }
+    } catch (InvalidArgumentException $e) {
+        $missing[$k] = 'حد نصاب‌ها را در تنظیمات اصلاح کنید.';
+    } catch (Throwable $e) {
+        $missing[$k] = 'داده‌های حضور کامل نیست یا شناسه‌ها تطبیق ندارند. بازخوانی کنید. غیبت محاسبه نشد.';
+    }
+}
+$api->close();
+if (in_array($sort,['percent','late','early','gap','seconds'])) {
+    usort($rows,fn($x,$y)=>(($y['user']->kind==='معلم')<=>($x['user']->kind==='معلم')) ?: ($y[$sort]<=>$x[$sort]));
+} else if (!$uid) {
+    $collator = new Collator('fa_IR');
+    usort($rows, function($x,$y) use ($collator) {
+        $a = $x['user'];
+        $b = $y['user'];
+        if ($a->kind==='معلم' || $b->kind==='معلم') {
+            return ($b->kind==='معلم')<=>($a->kind==='معلم');
+        }
+        return $collator->compare($a->lastname.' '.$a->firstname,$b->lastname.' '.$b->firstname);
+    });
+}
+require(__DIR__.'/view.php');

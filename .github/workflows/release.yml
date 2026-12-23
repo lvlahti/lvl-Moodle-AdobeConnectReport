@@ -1,0 +1,23 @@
+name: Package Moodle plugin
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check PHP and attendance calculations
+        run: |
+          find . -name '*.php' -print0 | xargs -0 -n1 php -l
+          php tests/check.php
+      - name: Build and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git archive --prefix=connectattendance/ --format=zip -o connectattendance.zip HEAD
+          unzip -t connectattendance.zip
+          gh release create v0.1.0-beta connectattendance.zip --target "$GITHUB_SHA" --prerelease --title "گزارش حضور و غیاب 0.1.0 beta" --notes "Moodle 5.0.1 · Requires mod_adobeconnect. Verify live transactions on your Adobe server before operational use."
