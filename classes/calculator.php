@@ -2,7 +2,19 @@
 namespace local_connectattendance;
 
 final class calculator {
-    public static function evaluate(array $events, int $start, int $end, array $limits): array {
+    public static function validate_breaks(array $breaks, int $start, int $end): array {
+        sort($breaks);
+        $previous = $start;
+        foreach ($breaks as [$a,$b]) {
+            if ($a <= $start || $a < $previous || $b <= $a || $b >= $end) {
+                throw new \InvalidArgumentException();
+            }
+            $previous = $b;
+        }
+        return $breaks;
+    }
+
+    public static function evaluate(array $events, int $start, int $end, array $limits, array $breaks = []): array {
         if ($end <= $start || !($limits[0] <= 100 && $limits[0] > $limits[1] &&
                 $limits[1] > $limits[2] && $limits[2] > 0)) {
             throw new \InvalidArgumentException('ساعات یا حدود درصد نامعتبر است');
@@ -25,21 +37,42 @@ final class calculator {
                 $merged[] = [$a,$b];
             }
         }
-        $seconds = 0;
-        foreach ($merged as [$a,$b]) {
-            $seconds += $b-$a;
+        // Keep wall-clock timestamps for display, but count only teaching seconds.
+        $seconds = $duration = $gap = $count = 0;
+        $first = $last = $late = $early = null;
+        $cursor = $start;
+        foreach (array_merge($breaks, [[$end,$end]]) as [$pause,$resume]) {
+            if ($cursor >= $end) {
+                break;
+            }
+            $stop = min($pause,$end);
+            foreach ($merged as [$in,$out]) {
+                $a = max($cursor,$in);
+                $b = min($stop,$out);
+                if ($b <= $a) {
+                    continue;
+                }
+                $offset = $duration + $a - $cursor;
+                if ($first === null) {
+                    $first = $a;
+                    $late = $offset;
+                } else if ($offset > $lastoffset) {
+                    $gap += $offset - $lastoffset;
+                    $count++;
+                }
+                $seconds += $b-$a;
+                $last = $b;
+                $lastoffset = $duration + $b - $cursor;
+            }
+            $duration += $stop-$cursor;
+            $cursor = $resume;
         }
-        $first = $merged[0][0] ?? null;
-        $last = $merged ? end($merged)[1] : null;
-        $late = $merged ? $first-$start : null;
-        $early = $merged ? $end-$last : null;
-        $gap = $merged ? $last-$first-$seconds : 0;
-        $count = max(0,count($merged)-1);
-        $percent = 100*$seconds/($end-$start);
+        $early = $last === null ? null : $duration-$lastoffset;
+        $percent = 100*$seconds/$duration;
         $status = 0;
         foreach ($limits as $limit) {
             $status += (int)($percent < $limit);
         }
-        return compact('events','seconds','first','last','late','early','gap','count','percent','status');
+        return compact('events','seconds','first','last','late','early','gap','count','percent','status','duration','breaks');
     }
 }

@@ -8,5 +8,6 @@
 .lca td,.lca th { white-space:nowrap; font-variant-numeric:tabular-nums; }
 .lca strong { padding:.3rem .6rem; border-radius:.5rem; }
 .lca summary { cursor:pointer; }
+.lca-break { display:flex; flex-wrap:wrap; align-items:end; gap:.75rem; margin-top:.4rem; }
 .lca .table-responsive { max-height:65vh; }
 .lca thead th { position:sticky; top:0; background:#174967; color:white; }

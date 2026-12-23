@@ -127,19 +127,40 @@ $hours = array_column($windows,'id','sessionkey');
 if ($save && isset($sessions[$key]) && data_submitted()) {
     $s = $sessions[$key];
     $day = (new DateTimeImmutable('@'.$s['a']))->setTimezone($tz);
-    $read = function($field) use ($day) {
-        $value = required_param($field, PARAM_RAW_TRIMMED);
+    $read = function($value) use ($day) {
         if (!preg_match('/^([01]\\d|2[0-3]):([0-5]\\d)(?::([0-5]\\d))?$/D',$value,$m)) {
             throw new invalid_parameter_exception('ساعت نامعتبر');
         }
         return $day->setTime($m[1],$m[2],$m[3]??0)->getTimestamp();
     };
-    $a = $read('start');
-    $b = $read('end');
-    if ($b <= $a || $b <= $s['a'] || ($s['b'] && $a >= $s['b'])) {
+    $a = $read(required_param('start', PARAM_RAW_TRIMMED));
+    $b = $read(required_param('end', PARAM_RAW_TRIMMED));
+    $pauses = optional_param_array('pause',[],PARAM_RAW_TRIMMED);
+    $resumes = optional_param_array('resume',[],PARAM_RAW_TRIMMED);
+    $breaks = [];
+    try {
+        foreach (array_keys($pauses + $resumes) as $i) {
+            $p = $pauses[$i] ?? '';
+            $r = $resumes[$i] ?? '';
+            if ($p === '' && $r === '') {
+                continue;
+            }
+            if ($p === '' || $r === '') {
+                throw new InvalidArgumentException();
+            }
+            $breaks[] = [$read($p),$read($r)];
+        }
+        $breaks = calculator::validate_breaks($breaks,$a,$b);
+    } catch (InvalidArgumentException | invalid_parameter_exception $e) {
+        $breaks = null;
+    }
+    if ($breaks === null) {
+        $errors[] = 'شروع و پایان هر تفریح را داخل ساعت رسمی، به ترتیب و بدون هم‌پوشانی ثبت کنید. تغییرات ذخیره نشد.';
+    } else if ($b <= $a || $b <= $s['a'] || ($s['b'] && $a >= $s['b'])) {
         $errors[] = 'پایان باید بعد از شروع باشد و بازه با جلسه هم‌پوشانی داشته باشد.';
     } else {
         $record = (object)['cmid'=>$id,'sessionkey'=>$key,'timestart'=>$a,'timeend'=>$b];
+        $record->breaktimes = json_encode($breaks);
         if (isset($hours[$key])) {
             $record->id = $hours[$key];
             $DB->update_record('local_connectattendance',$record);
@@ -184,7 +205,7 @@ foreach ($sessions as $k=>$s) {
                 $errors[] = $names[$i].' — شناسه ورود مبهم است. نیاز به بررسی دارد.';
                 continue;
             }
-            $r = calculator::evaluate($events[$login]??[],$start,$end,$limits);
+            $r = calculator::evaluate($events[$login]??[],$start,$end,$limits,json_decode($w->breaktimes ?? '[]',true));
             if (($filter>=0 && $filter!==$r['status']) || ($search!=='' && mb_stripos($names[$i],$search)===false)) {
                 continue;
             }

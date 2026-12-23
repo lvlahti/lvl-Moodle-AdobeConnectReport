@@ -5,6 +5,8 @@ $palette = ['BBF7D0','FED7AA','FECACA','991B1B'];
 $head = ['جلسه','کلاس','نام کاربری','نام','نام خانوادگی','شروع رسمی','پایان محاسبه','مدت مبنا','اولین ورود مؤثر','آخرین خروج مؤثر','تأخیر','تعجیل','تعداد قطعی','زمان قطعی','حضور مفید','درصد','وضعیت پذیرش'];
 $body = $details = $colors = $extra = [];
 array_splice($head,2,0,['نقش']);
+array_splice($head,8,0,['زنگ تفریح']);
+$breaklabel = fn($items)=>implode('، ',array_map(fn($pair)=>$clock($pair[0]).' تا '.$clock($pair[1]),$items)) ?: '—';
 $counts = ['معلم'=>array_fill(0,4,0),'دانش‌آموز'=>array_fill(0,4,0)];
 $title = fn($s) => $date($s['a']).' · '.$clock($s['a']).(!$s['b']?' · زنده':'');
 foreach ($rows as $r) {
@@ -15,7 +17,7 @@ foreach ($rows as $r) {
     $status = $labels[$j].(!$s['b']?' تا این لحظه':'');
     $colors[] = $palette[$j];
     $line = [$title($s),$s['room'],$u->username,$u->firstname,$u->lastname,$clock($r['start']),$clock($r['end']),
-        lca_duration($r['end']-$r['start']),$clock($r['first']),$clock($r['last']),
+        $breaklabel($r['breaks']),lca_duration($r['duration']),$clock($r['first']),$clock($r['last']),
         lca_duration($r['late']),lca_duration(!$s['b'] && $r['end']===$now ? null : $r['early']),
         $r['count'],lca_duration($r['gap']),lca_duration($r['seconds']),round($r['percent'],2),$status];
     array_splice($line,2,0,[$u->kind]);
@@ -106,12 +108,38 @@ if (!$key && !$uid) {
         $s = $sessions[$key];
         $w = $windows[$hours[$key]??0]??null;
         echo '<h4>'.$title($s).' تا '.($s['b']?$clock($s['b']):'اکنون').'</h4>';
+        $savedbreaks = json_decode($w->breaktimes ?? '[]',true);
+        if ($savedbreaks) {
+            $net = $w->timeend-$w->timestart-array_sum(array_map(fn($pair)=>$pair[1]-$pair[0],$savedbreaks));
+            echo '<p>زنگ تفریح · '.$breaklabel($savedbreaks).' | کل زمان آموزشی · '.lca_duration($net).'</p>';
+        }
         if ($can('edit')) {
             echo '<form class="lca-fields" method="post" action="'.$url()->out().'">
                 <input type="hidden" name="sesskey" value="'.sesskey().'">
                 <label>شروع رسمی<input required type="time" step="1" name="start" value="'.$clock($w->timestart??$s['a']).'"></label>
                 <label>پایان رسمی<input required type="time" step="1" name="end" value="'.$clock($w->timeend??$s['b']??($s['a']+3600)).'"></label>
+                <div id="lca-breaks">';
+            foreach ($savedbreaks ?: [[null,null]] as [$p,$r]) {
+                echo '<div class="lca-break">
+                    <label>شروع تفریح (اختیاری)<input type="time" name="pause[]" step="1" value="'.($p?$clock($p):'').'"></label>
+                    <label>پایان تفریح<input type="time" name="resume[]" step="1" value="'.($r?$clock($r):'').'"></label>
+                    <button type="button" class="btn btn-link">حذف تفریح</button></div>';
+            }
+            echo '</div><button type="button" class="btn btn-outline-primary" id="lca-add">افزودن زنگ تفریح</button>
                 <button class="btn btn-primary" name="save" value="1">ثبت ساعت و محاسبه</button></form>';
+            $PAGE->requires->js_init_code("var box=document.getElementById('lca-breaks');
+                var template=box.firstElementChild.cloneNode(true);
+                template.querySelectorAll('input').forEach(function(input){input.removeAttribute('value');});
+                document.getElementById('lca-add').onclick=function(){
+                    box.appendChild(template.cloneNode(true));
+                    box.lastElementChild.querySelector('input').focus();
+                };
+                box.onclick=function(e){
+                    if(e.target.tagName==='BUTTON'){
+                        e.target.parentNode.remove();
+                        box.dispatchEvent(new Event('input',{bubbles:true}));
+                    }
+                };");
         }
     }
     foreach ($missing as $k=>$message) {
