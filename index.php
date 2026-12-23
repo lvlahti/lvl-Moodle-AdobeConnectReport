@@ -25,8 +25,22 @@ $save = optional_param('save',0,PARAM_BOOL);
 $filter = optional_param('status',-1,PARAM_INT);
 $search = trim(optional_param('q','',PARAM_TEXT));
 $sort = optional_param('sort','name',PARAM_ALPHA);
-$from = optional_param('from','',PARAM_TEXT);
-$to = optional_param('to','',PARAM_TEXT);
+$datefields = [];
+foreach (['from','to'] as $prefix) {
+    foreach (['year','month','day'] as $part) {
+        $datefields[$prefix.$part] = optional_param($prefix.$part,0,PARAM_INT);
+    }
+}
+$dateerror = '';
+try {
+    $from = \local_connectattendance\persian_date::bound($datefields['fromyear'],$datefields['frommonth'],$datefields['fromday'],false);
+    $to = \local_connectattendance\persian_date::bound($datefields['toyear'],$datefields['tomonth'],$datefields['today'],true);
+    if ($from && $to && $from > $to) {
+        $dateerror = 'تاریخ شروع نباید بعد از تاریخ پایان باشد.';
+    }
+} catch (InvalidArgumentException $e) {
+    $dateerror = 'تاریخ شمسی معتبر نیست. سال را انتخاب کنید و روز و ماه را بررسی کنید.';
+}
 if ($uid) {
     require_capability('local/connectattendance:individual',$ctx);
 }
@@ -37,7 +51,7 @@ foreach (['refresh'=>$refresh,'edit'=>$save,'export'=>$export] as $cap=>$request
     }
 }
 $base = '/local/connectattendance/index.php';
-$args = ['id'=>$id,'session'=>$key,'student'=>$uid] + compact('state','from','to','sort') + ['q'=>$search,'status'=>$filter];
+$args = ['id'=>$id,'session'=>$key,'student'=>$uid] + compact('state','sort') + $datefields + ['q'=>$search,'status'=>$filter];
 $url = fn($extra=[]) => new moodle_url($base,$extra+$args);
 $PAGE->set_url($url());
 $PAGE->set_context($ctx);
@@ -138,8 +152,8 @@ if ($save && isset($sessions[$key]) && data_submitted()) {
 }
 $visible = [];
 foreach ($sessions as $k=>$s) {
-    $day = (new DateTimeImmutable('@'.$s['a']))->setTimezone($tz)->format('Y-m-d');
-    if ($key ? $key !== $k : (($from && $day<$from) || ($to && $day>$to) ||
+    $day = \local_connectattendance\persian_date::key($s['a']);
+    if ($key ? $key !== $k : ($dateerror || ($from && $day<$from) || ($to && $day>$to) ||
             ($state==='live' && $s['b']) || ($state==='done' && !$s['b']))) {
         continue;
     }

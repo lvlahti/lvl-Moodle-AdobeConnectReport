@@ -72,8 +72,8 @@ if ($can('individual')) {
 }
 if (!$key) {
     $select('state','جلسه',[''=>'همه','live'=>'در حال برگزاری','done'=>'پایان‌یافته'],$state);
-    echo '<label>از تاریخ میلادی<input type="date" name="from" value="'.s($from).'"></label>
-          <label>تا تاریخ میلادی<input type="date" name="to" value="'.s($to).'"></label>';
+    echo \local_connectattendance\persian_date::picker('from','از تاریخ شمسی',$datefields,$now);
+    echo \local_connectattendance\persian_date::picker('to','تا تاریخ شمسی',$datefields,$now);
 }
 if ($key || $uid) {
     $select('status','وضعیت',[-1=>'همه']+$labels,$filter);
@@ -85,16 +85,18 @@ echo '<button class="btn btn-primary">اعمال فیلتر</button></form>';
 foreach ($errors as $message) {
     echo $OUTPUT->notification(s($message),'warning');
 }
-if (!$visible) {
+if (!$key && $dateerror) {
+    echo $OUTPUT->notification($dateerror,'warning');
+} else if (!$visible) {
     echo '<p>جلسه‌ای پیدا نشد. فیلترها و دسترسی گروه را بررسی کنید.</p>';
 }
 $sessionurl = fn($k)=>new moodle_url($base,['id'=>$id,'session'=>$k,'student'=>$uid]);
 if (!$key && !$uid) {
     $table = new html_table();
-    $table->head = ['تاریخ و شروع','کلاس','پایان','شرکت‌کننده','ساعت رسمی','گزارش'];
+    $table->head = ['تاریخ جلسه','کلاس','ساعت شروع','ساعت پایان','شرکت‌کننده','ساعت رسمی','گزارش'];
     foreach ($visible as $k=>$s) {
         $w = $windows[$hours[$k]??0]??null;
-        $table->data[] = [$title($s),s($s['room']),$s['b']?$clock($s['b']):'🟢 در حال برگزاری',$s['n'],
+        $table->data[] = [$date($s['a']),s($s['room']),$clock($s['a']),$s['b']?$clock($s['b']):'🟢 در حال برگزاری',$s['n'],
             $w ? $clock($w->timestart).' تا '.$clock($w->timeend) : 'ثبت نشده',
             $link($sessionurl($k),$w?'مشاهده':'تعیین ساعت')];
     }

@@ -38,7 +38,8 @@ $table = new html_table();
 $table->data = [
     ['نسخه نصب‌شده',s($plugin->release)],
     ['آخرین نسخه یافت‌شده',s($latest['version'] ?? 'هنوز بررسی نشده')],
-    ['آخرین تلاش',empty($cfg->lastattempt)?'—':userdate($cfg->lastattempt)],
+    ['آخرین تلاش',empty($cfg->lastattempt)?'—':(new IntlDateFormatter('fa_IR@calendar=persian',
+        0,0,'Asia/Tehran',IntlDateFormatter::TRADITIONAL,'d MMMM yyyy · HH:mm'))->format((int)$cfg->lastattempt)],
     ['بررسی روزانه',($cfg->autocheck??1)?'فعال':'غیرفعال'],
 ];
 echo html_writer::table($table);
@@ -57,3 +58,4 @@ if ($latest) {
     }
 }
 echo $OUTPUT->footer();
+
