@@ -45,13 +45,19 @@ foreach ($errors as $message) {
     $summary[] = ['هشدار',$message];
 }
 if ($export && ($key || $uid)) {
+    $times = array_map(fn($row)=>$row['s']['a'],$rows);
+    foreach ($missing as $k=>$message) {
+        $times[] = $sessions[$k]['a'];
+    }
+    $filename = lca_filename(format_string($course->fullname),format_string($cm->name),
+        $times ?: array_column($visible,'a'),$date);
     $gapcolumn = array_search('زمان قطعی',$head,true);
     array_splice($head,$gapcolumn,1);
     foreach ($body as $i=>$line) {
         array_splice($body[$i],$gapcolumn,1);
     }
     lca_export([['حضور',$head,$body],['اتصال‌ها',['تاریخ','نام کاربری','ورود','خروج','مدت خام'],$details],
-        ['خلاصه',['وضعیت در نتایج فیلترشده','تعداد یا توضیح'],$summary]],$colors);
+        ['خلاصه',['وضعیت در نتایج فیلترشده','تعداد یا توضیح'],$summary]],$colors,$filename);
 }
 $PAGE->requires->js(new moodle_url('/local/connectattendance/filters.js'));
 echo $OUTPUT->header();
@@ -108,13 +114,20 @@ if (!$key && $dateerror) {
 $sessionurl = fn($k)=>$url(['session'=>$k,'status'=>-1,'q'=>'']);
 if (!$key && !$uid) {
     $table = new html_table();
-    $column = fn($label,$field,$choices,$value)=>'<label>'.$label.
-        html_writer::select($choices,$field,$value,false,['form'=>'lca-filter','class'=>'lca-column']).'</label>';
+    $column = function($label,$field,$choices,$value) {
+        $current = $choices[$value] ?? reset($choices);
+        $active = $current !== reset($choices) ? ' is-filtered' : '';
+        return '<label class="lca-heading'.$active.'" title="'.s($current).'">'.$label.
+            '<span aria-hidden="true">▾</span>'.
+            html_writer::select($choices,$field,$value,false,['form'=>'lca-filter','class'=>'lca-column','aria-label'=>$label]).
+            '</label>';
+    };
+    $limitlabel = str_replace(range(0,9),['۰','۱','۲','۳','۴','۵','۶','۷','۸','۹'],(string)$participantlimit);
     $table->head = [
         $column('تاریخ جلسه','order',['new'=>'جدیدترین','old'=>'قدیمی‌ترین'],$order),
         $column('وضعیت','state',[''=>'همه','live'=>'در حال برگزاری','done'=>'پایان‌یافته'],$state),
         'ساعت شروع','ساعت پایان',
-        $column('شرکت‌کننده','showall',[0=>'بیش از ۵ نفر',1=>'نمایش همه'],(int)$showall),
+        $participantlimit ? $column('شرکت‌کننده','showall',[0=>'بیش از '.$limitlabel.' نفر',1=>'نمایش همه'],(int)$showall) : 'شرکت‌کننده',
         $column('ساعت رسمی','official',[''=>'همه','yes'=>'ثبت شده','no'=>'ثبت نشده'],$official),'گزارش'];
     foreach ($visible as $k=>$s) {
         $w = $windows[$hours[$k]??0]??null;
@@ -143,9 +156,9 @@ if (!$key && !$uid) {
                 <div id="lca-breaks">';
             foreach ($savedbreaks ?: [[null,null]] as [$p,$r]) {
                 echo '<div class="lca-break">
-                    <label>شروع تفریح (اختیاری)<input type="time" name="pause[]" step="1" value="'.($p?$clock($p):'').'"></label>
-                    <label>پایان تفریح<input type="time" name="resume[]" step="1" value="'.($r?$clock($r):'').'"></label>
-                    <button type="button" class="btn btn-link">حذف تفریح</button></div>';
+                    <label>شروع زنگ تفریح (اختیاری)<input type="time" name="pause[]" step="1" value="'.($p?$clock($p):'').'"></label>
+                    <label>پایان زنگ تفریح<input type="time" name="resume[]" step="1" value="'.($r?$clock($r):'').'"></label>
+                    <button type="button" class="btn btn-link">حذف زنگ تفریح</button></div>';
             }
             echo '</div><button type="button" class="btn btn-outline-primary" id="lca-add">افزودن زنگ تفریح</button>
                 <button class="btn btn-primary" name="save" value="1">ثبت ساعت و محاسبه</button></form>';

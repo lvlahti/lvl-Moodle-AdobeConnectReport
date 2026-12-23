@@ -20,7 +20,11 @@
 }
 .lca select option { background:var(--lca-panel); color:var(--lca-ink); }
 .lca .lca-fields select { appearance:auto; background-image:none; padding-inline:.6rem; }
-.lca .lca-column { display:block; padding:.2rem; margin-top:.2rem; font-size:.88em; }
+.lca .lca-heading { display:inline-flex; position:relative; align-items:center; gap:.4rem; white-space:nowrap; margin:0; min-height:2rem; color:inherit; font:inherit; }
+.lca .lca-heading span { font-size:.85em; }
+.lca .lca-heading.is-filtered span { color:var(--lca-live); }
+.lca .lca-heading:focus-within { outline:2px solid #5297df; outline-offset:3px; border-radius:.2rem; }
+.lca .lca-heading select.lca-column { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
 .lca .table-responsive table { width:100%; color:inherit; }
 .lca .table-responsive tbody td { background:transparent!important; color:inherit; box-shadow:none; white-space:normal; }
 .lca .table-responsive th,.lca .table-responsive td { padding:.6rem .45rem; vertical-align:middle; text-align:right; }

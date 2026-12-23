@@ -61,6 +61,7 @@ $PAGE->set_context($ctx);
 $PAGE->set_title('گزارش حضور و غیاب');
 $PAGE->set_heading($course->fullname);
 $cfg = get_config('local_connectattendance');
+$participantlimit = max(0,(int)($cfg->participantlimit ?? 5));
 $limits = [(int)($cfg->full??80),(int)($cfg->partial??50),(int)($cfg->low??10)];
 $now = time();
 $tz = new DateTimeZone('Asia/Tehran');
@@ -116,7 +117,8 @@ foreach ($rooms as $room) {
         continue;
     }
     try {
-        $list = $api->sessions((int)$room->meetingscoid, ($state==='live' || $key || $uid) ? 0 : 60*($cfg->minutes??15));
+        // Only a completed-only listing can reuse an older snapshot without missing newly opened rooms.
+        $list = $api->sessions((int)$room->meetingscoid, ($state==='done' && !$key && !$uid) ? 60*($cfg->minutes??15) : 0);
         foreach ($list as $k=>$s) {
             $sessions[$k] = $s + ['members'=>$members,'room'=>$gid ? groups_get_group_name($gid) : $cm->name];
         }
@@ -158,7 +160,7 @@ if ($save && isset($sessions[$key]) && data_submitted()) {
         $breaks = null;
     }
     if ($breaks === null) {
-        $errors[] = 'شروع و پایان هر تفریح را داخل ساعت رسمی، به ترتیب و بدون هم‌پوشانی ثبت کنید. تغییرات ذخیره نشد.';
+        $errors[] = 'شروع و پایان هر زنگ تفریح را داخل ساعت رسمی، به ترتیب و بدون هم‌پوشانی ثبت کنید. تغییرات ذخیره نشد.';
     } else if ($b <= $a || $b <= $s['a'] || ($s['b'] && $a >= $s['b'])) {
         $errors[] = 'پایان باید بعد از شروع باشد و بازه با جلسه هم‌پوشانی داشته باشد.';
     } else {
@@ -179,7 +181,7 @@ if (!$key && !$uid && $order==='old') {
     $sessions = array_reverse($sessions,true);
 }
 foreach ($sessions as $k=>$s) {
-    if (!$key && !$uid && ((!$showall && $s['n']<=5) ||
+    if (!$key && !$uid && ((!$showall && $s['b'] && $participantlimit && $s['n'] <= $participantlimit) ||
             ($official==='yes' && !isset($hours[$k])) || ($official==='no' && isset($hours[$k])))) {
         continue;
     }

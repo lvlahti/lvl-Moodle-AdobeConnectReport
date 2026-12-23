@@ -5,7 +5,27 @@ function lca_duration($n) {
     return $n === null ? '—' : sprintf('%02d:%02d:%02d', intdiv($n,3600),intdiv($n%3600,60),$n%60);
 }
 
-function lca_export($tables,$colors) {
+function lca_filename(string $course, string $activity, array $times, callable $date): string {
+    $period = 'بدون جلسه';
+    if ($times) {
+        $period = $date(min($times));
+        $last = $date(max($times));
+        if ($last !== $period) {
+            $period .= ' تا '.$last;
+        }
+    }
+    $parts = [];
+    foreach ([$course,$activity] as $name) {
+        $name = html_entity_decode(strip_tags($name),ENT_QUOTES | ENT_HTML5,'UTF-8');
+        $name = trim(preg_replace('~[\\\\/:*?"<>|\x00-\x1f\s]+~u',' ',$name),' .');
+        if ($name !== '') {
+            $parts[] = mb_strcut($name,0,70,'UTF-8');
+        }
+    }
+    return implode(' - ',array_unique(array_merge($parts,[$period]))).'.xlsx';
+}
+
+function lca_export($tables,$colors,$filename) {
     $book = new PhpOffice\PhpSpreadsheet\Spreadsheet();
     foreach ($tables as $i=>$table) {
         [$title,$head,$body] = $table;
@@ -31,7 +51,7 @@ function lca_export($tables,$colors) {
         $sheet->setAutoFilter("A1:$last".(count($body)+1));
     }
     header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    header('Content-Disposition: attachment; filename="attendance.xlsx"');
+    header("Content-Disposition: attachment; filename=\"attendance.xlsx\"; filename*=UTF-8''".rawurlencode($filename));
     header('Cache-Control: private, no-store');
     (new PhpOffice\PhpSpreadsheet\Writer\Xlsx($book))->save('php://output');
     exit;

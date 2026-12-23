@@ -20,6 +20,10 @@ if ($hassiteconfig) {
         }
     }
     if ($ADMIN->fulltree) {
+        $settings->add(new admin_setting_configtext($p.'/participantlimit',
+            'حد نصاب شرکت‌کنندگان جلسات پایان‌یافته',
+            'فقط جلسات پایان‌یافته با تعداد بیشتر از این عدد نمایش داده می‌شوند. مثلاً با عدد ۵، جلسات ۶ نفره و بیشتر دیده می‌شوند. صفر محدودیت را برمی‌دارد. جلسات زنده همیشه از این شرط معاف‌اند.',
+            5, PARAM_INT, 6));
         $settings->add(new admin_setting_heading($p.'/roles', 'دسترسی گزارش',
             'به‌صورت پیش‌فرض فقط مدیر سایت دسترسی دارد. برای هر نقش ابتدا مشاهده گزارش و سپس مجوزهای مورد نیاز را در '.
             html_writer::link(new moodle_url('/admin/roles/manage.php'), 'تعریف نقش‌ها').' با جستجوی local/connectattendance فعال کنید.'));
