@@ -19,6 +19,9 @@ $can = fn($name) => has_capability('local/connectattendance:'.$name,$ctx);
 $key = optional_param('session','',PARAM_ALPHANUM);
 $uid = optional_param('student',0,PARAM_INT);
 $state = optional_param('state','',PARAM_ALPHA);
+$showall = optional_param('showall',0,PARAM_BOOL);
+$order = optional_param('order','new',PARAM_ALPHA);
+$official = optional_param('official','',PARAM_ALPHA);
 $refresh = optional_param('refresh',0,PARAM_BOOL);
 $export = optional_param('xlsx',0,PARAM_BOOL);
 $save = optional_param('save',0,PARAM_BOOL);
@@ -51,7 +54,7 @@ foreach (['refresh'=>$refresh,'edit'=>$save,'export'=>$export] as $cap=>$request
     }
 }
 $base = '/local/connectattendance/index.php';
-$args = ['id'=>$id,'session'=>$key,'student'=>$uid] + compact('state','sort') + $datefields + ['q'=>$search,'status'=>$filter];
+$args = ['id'=>$id,'session'=>$key,'student'=>$uid] + compact('state','sort','showall','order','official') + $datefields + ['q'=>$search,'status'=>$filter];
 $url = fn($extra=[]) => new moodle_url($base,$extra+$args);
 $PAGE->set_url($url());
 $PAGE->set_context($ctx);
@@ -172,7 +175,14 @@ if ($save && isset($sessions[$key]) && data_submitted()) {
     }
 }
 $visible = [];
+if (!$key && !$uid && $order==='old') {
+    $sessions = array_reverse($sessions,true);
+}
 foreach ($sessions as $k=>$s) {
+    if (!$key && !$uid && ((!$showall && $s['n']<=5) ||
+            ($official==='yes' && !isset($hours[$k])) || ($official==='no' && isset($hours[$k])))) {
+        continue;
+    }
     $day = \local_connectattendance\persian_date::key($s['a']);
     if ($key ? $key !== $k : ($dateerror || ($from && $day<$from) || ($to && $day>$to) ||
             ($state==='live' && $s['b']) || ($state==='done' && !$s['b']))) {
@@ -218,7 +228,7 @@ foreach ($sessions as $k=>$s) {
     }
 }
 $api->close();
-if (in_array($sort,['percent','late','early','gap','seconds'])) {
+if (in_array($sort,['percent','late','early','seconds'])) {
     usort($rows,fn($x,$y)=>(($y['user']->kind==='معلم')<=>($x['user']->kind==='معلم')) ?: ($y[$sort]<=>$x[$sort]));
 } else if (!$uid) {
     $collator = new Collator('fa_IR');

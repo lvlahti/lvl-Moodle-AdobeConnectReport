@@ -11,3 +11,31 @@
 .lca-break { display:flex; flex-wrap:wrap; align-items:end; gap:.75rem; margin-top:.4rem; }
 .lca .table-responsive { max-height:65vh; }
 .lca thead th { position:sticky; top:0; background:#174967; color:white; }
+.lca { --lca-panel:#fff; --lca-ink:#172b40; --lca-edge:#8293a6; --lca-live:#087346; color-scheme:light; }
+.lca.lca-dark { --lca-panel:#202a35; --lca-ink:#edf3fa; --lca-edge:#74889b; --lca-live:#72efa8; color-scheme:dark; }
+.lca .lca-live { color:var(--lca-live); font-weight:600; }
+.lca .lca-date [hidden] { display:none!important; }
+.lca .lca-fields select,.lca .lca-fields input,.lca-trigger,.lca-calendar,.lca-calendar select,.lca-calendar button,.lca .lca-column {
+    color:var(--lca-ink)!important; background-color:var(--lca-panel)!important; border:1px solid var(--lca-edge); border-radius:.45rem;
+}
+.lca select option { background:var(--lca-panel); color:var(--lca-ink); }
+.lca .lca-fields select { appearance:auto; background-image:none; padding-inline:.6rem; }
+.lca .lca-column { display:block; padding:.2rem; margin-top:.2rem; font-size:.88em; }
+.lca .table-responsive table { width:100%; color:inherit; }
+.lca .table-responsive tbody td { background:transparent!important; color:inherit; box-shadow:none; white-space:normal; }
+.lca .table-responsive th,.lca .table-responsive td { padding:.6rem .45rem; vertical-align:middle; text-align:right; }
+.lca .table-responsive thead th { background:var(--lca-panel)!important; color:var(--lca-ink)!important; z-index:1; }
+.lca .table-responsive tbody tr:hover { background:rgba(120,155,189,.12); }
+.lca .table-responsive details div { white-space:nowrap; padding:.25rem; }
+.lca .table-responsive details div[dir=ltr] { text-align:right; }
+.lca .table-responsive strong { display:inline-block; }
+.lca-trigger { padding:.4rem .8rem; min-height:2.5rem; min-width:10rem; text-align:right; }
+.lca-calendar { margin:auto; width:min(23rem,96vw); box-shadow:0 12px 50px #0004; padding:1rem; }
+.lca-calendar::backdrop { background:#09152470; }
+.lca-calendar header,.lca-calendar footer { display:flex; justify-content:space-between; gap:.3rem; flex-wrap:wrap; }
+.lca-calendar button,.lca-calendar select { min-height:2.2rem; padding:.25rem .5rem; }
+.lca-calendar button,.lca-trigger { cursor:pointer; }
+.lca-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:.2rem; margin:1rem 0; text-align:center; }
+.lca .lca-grid button { border-color:transparent; padding:.15rem; }
+.lca .lca-grid [aria-current=date] { border:2px solid #5297df; }
+.lca .lca-calendar button:hover,.lca .lca-grid [aria-pressed=true] { background:#1559ac!important; color:#fff!important; }

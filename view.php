@@ -28,7 +28,9 @@ foreach ($rows as $r) {
         $details[] = [$title($s),$u->username,$clock($a),$exit,lca_duration($b-$a)];
         $info .= '<div dir="ltr">'.$clock($a).' → '.$exit.'</div>';
     }
-    $extra[] = $info ? '<details><summary>'.count($r['events']).' اتصال</summary>'.$info.'</details>' : '—';
+    $extra[] = '<details><summary>جزئیات</summary><div>تعداد قطعی · '.$r['count'].'</div>'.
+        '<div>اولین ورود مؤثر · '.$clock($r['first']).'</div><div>آخرین خروج مؤثر · '.$clock($r['last']).'</div>'.
+        ($info ?: 'اتصالی ثبت نشده').'</details>';
 }
 $summary = [];
 foreach ($counts as $kind=>$totals) {
@@ -43,9 +45,15 @@ foreach ($errors as $message) {
     $summary[] = ['هشدار',$message];
 }
 if ($export && ($key || $uid)) {
+    $gapcolumn = array_search('زمان قطعی',$head,true);
+    array_splice($head,$gapcolumn,1);
+    foreach ($body as $i=>$line) {
+        array_splice($body[$i],$gapcolumn,1);
+    }
     lca_export([['حضور',$head,$body],['اتصال‌ها',['تاریخ','نام کاربری','ورود','خروج','مدت خام'],$details],
         ['خلاصه',['وضعیت در نتایج فیلترشده','تعداد یا توضیح'],$summary]],$colors);
 }
+$PAGE->requires->js(new moodle_url('/local/connectattendance/filters.js'));
 echo $OUTPUT->header();
 if ($key && isset($sessions[$key]) && !$sessions[$key]['b'] && !$save) {
     $target = json_encode($url()->out(false), JSON_HEX_TAG | JSON_HEX_AMP);
@@ -55,16 +63,19 @@ if ($key && isset($sessions[$key]) && !$sessions[$key]['b'] && !$save) {
 }
 echo '<section dir="rtl" class="lca"><h2>گزارش حضور و غیاب · '.s($cm->name).'</h2>';
 $link = fn($href,$text)=>html_writer::link($href,$text,['class'=>'btn btn-outline-primary m-1']);
-echo $link(new moodle_url($base,['id'=>$id]),'همه جلسه‌ها');
-echo $link(new moodle_url($base,['id'=>$id,'state'=>'live']),'در حال برگزاری');
-echo $link(new moodle_url($base,['id'=>$id,'state'=>'done']),'پایان‌یافته');
+if ($key || $uid) {
+    echo $link($url(['session'=>'','student'=>0,'status'=>-1,'q'=>'']),'بازگشت به فهرست جلسات');
+}
 if ($can('refresh')) {
     echo $link($url(['refresh'=>1,'sesskey'=>sesskey()]),'بازخوانی از ادوبی');
 }
 echo '<p>زمان تهران · '.$date($now).' · '.$clock($now).' | فقط حضور آنلاین</p>';
-echo '<form method="get" class="lca-fields"><input type="hidden" name="id" value="'.$id.'">';
+echo '<form method="get" id="lca-filter" class="lca-fields"><input type="hidden" name="id" value="'.$id.'">';
 if ($key) {
     echo '<input type="hidden" name="session" value="'.s($key).'">';
+    foreach ($datefields + compact('state','showall','order','official') as $name=>$value) {
+        echo html_writer::empty_tag('input',['type'=>'hidden','name'=>$name,'value'=>$value]);
+    }
 }
 $select = function($field,$label,$options,$value) {
     echo '<label>'.$label.html_writer::select($options,$field,$value,false,['class'=>'form-select']).'</label>';
@@ -73,17 +84,19 @@ if ($can('individual')) {
     $select('student','گزارش فردی',[0=>'همه افراد']+$people,$uid);
 }
 if (!$key) {
-    $select('state','جلسه',[''=>'همه','live'=>'در حال برگزاری','done'=>'پایان‌یافته'],$state);
+    if ($uid) {
+        $select('state','جلسه',[''=>'همه','live'=>'در حال برگزاری','done'=>'پایان‌یافته'],$state);
+    }
     echo \local_connectattendance\persian_date::picker('from','از تاریخ شمسی',$datefields,$now);
     echo \local_connectattendance\persian_date::picker('to','تا تاریخ شمسی',$datefields,$now);
 }
 if ($key || $uid) {
     $select('status','وضعیت',[-1=>'همه']+$labels,$filter);
     $select('sort','مرتب‌سازی',['name'=>$uid?'تازه‌ترین':'نام خانوادگی','percent'=>'درصد','seconds'=>'حضور مفید',
-        'late'=>'تأخیر','early'=>'تعجیل','gap'=>'قطعی'],$sort);
+        'late'=>'تأخیر','early'=>'تعجیل'],$sort);
     echo '<label>جستجو<input name="q" value="'.s($search).'"></label>';
 }
-echo '<button class="btn btn-primary">اعمال فیلتر</button></form>';
+echo '<noscript><button>اعمال فیلتر</button></noscript></form>';
 foreach ($errors as $message) {
     echo $OUTPUT->notification(s($message),'warning');
 }
@@ -92,26 +105,35 @@ if (!$key && $dateerror) {
 } else if (!$visible) {
     echo '<p>جلسه‌ای پیدا نشد. فیلترها و دسترسی گروه را بررسی کنید.</p>';
 }
-$sessionurl = fn($k)=>new moodle_url($base,['id'=>$id,'session'=>$k,'student'=>$uid]);
+$sessionurl = fn($k)=>$url(['session'=>$k,'status'=>-1,'q'=>'']);
 if (!$key && !$uid) {
     $table = new html_table();
-    $table->head = ['تاریخ جلسه','کلاس','ساعت شروع','ساعت پایان','شرکت‌کننده','ساعت رسمی','گزارش'];
+    $column = fn($label,$field,$choices,$value)=>'<label>'.$label.
+        html_writer::select($choices,$field,$value,false,['form'=>'lca-filter','class'=>'lca-column']).'</label>';
+    $table->head = [
+        $column('تاریخ جلسه','order',['new'=>'جدیدترین','old'=>'قدیمی‌ترین'],$order),
+        $column('وضعیت','state',[''=>'همه','live'=>'در حال برگزاری','done'=>'پایان‌یافته'],$state),
+        'ساعت شروع','ساعت پایان',
+        $column('شرکت‌کننده','showall',[0=>'بیش از ۵ نفر',1=>'نمایش همه'],(int)$showall),
+        $column('ساعت رسمی','official',[''=>'همه','yes'=>'ثبت شده','no'=>'ثبت نشده'],$official),'گزارش'];
     foreach ($visible as $k=>$s) {
         $w = $windows[$hours[$k]??0]??null;
-        $table->data[] = [$date($s['a']),s($s['room']),$clock($s['a']),$s['b']?$clock($s['b']):'🟢 در حال برگزاری',$s['n'],
+        $table->data[] = [$date($s['a']),$s['b']?'پایان‌یافته':'<span class="lca-live">در حال برگزاری</span>',
+            $clock($s['a']),$s['b']?$clock($s['b']):'—',$s['n'],
             $w ? $clock($w->timestart).' تا '.$clock($w->timeend) : 'ثبت نشده',
             $link($sessionurl($k),$w?'مشاهده':'تعیین ساعت')];
     }
-    echo html_writer::table($table);
+    echo html_writer::div(html_writer::table($table),'table-responsive');
 } else {
     if ($key && isset($sessions[$key])) {
         $s = $sessions[$key];
         $w = $windows[$hours[$key]??0]??null;
         echo '<h4>'.$title($s).' تا '.($s['b']?$clock($s['b']):'اکنون').'</h4>';
         $savedbreaks = json_decode($w->breaktimes ?? '[]',true);
-        if ($savedbreaks) {
+        if ($w) {
             $net = $w->timeend-$w->timestart-array_sum(array_map(fn($pair)=>$pair[1]-$pair[0],$savedbreaks));
-            echo '<p>زنگ تفریح · '.$breaklabel($savedbreaks).' | کل زمان آموزشی · '.lca_duration($net).'</p>';
+            echo '<p>ساعت رسمی · '.$clock($w->timestart).' تا '.$clock($w->timeend).
+                ' | زنگ تفریح · '.$breaklabel($savedbreaks).' | کل زمان آموزشی · '.lca_duration($net).'</p>';
         }
         if ($can('edit')) {
             echo '<form class="lca-fields" method="post" action="'.$url()->out().'">
@@ -153,7 +175,7 @@ if (!$key && !$uid) {
             }
             echo '<div>'.$kind.' ';
             foreach ($labels as $i=>$label) {
-                echo $link($url(['status'=>$i]),$label.' · '.$totals[$i]);
+                echo html_writer::span($label.' · '.$totals[$i],'mx-2');
             }
             echo '</div>';
         }
@@ -161,15 +183,20 @@ if (!$key && !$uid) {
             echo $link($url(['xlsx'=>1,'sesskey'=>sesskey()]),'دریافت اکسل');
         }
         echo '</div><div class="table-responsive"><table class="table"><thead><tr>';
-        foreach (array_merge($head,['ریز ورود و خروج']) as $h) {
+        $displayhead = ['نقش','نام','نام خانوادگی','تأخیر','تعجیل','حضور مفید','درصد'];
+        if (!$key) {
+            array_unshift($displayhead,'جلسه');
+        }
+        $columns = array_map(fn($name)=>array_search($name,$head,true),$displayhead);
+        foreach (array_merge($displayhead,['وضعیت پذیرش','ریز ورود و خروج']) as $h) {
             echo '<th>'.$h.'</th>';
         }
         echo '</tr></thead><tbody>';
         foreach ($body as $i=>$line) {
             $status = array_pop($line);
             echo '<tr>';
-            foreach ($line as $value) {
-                echo '<td>'.s((string)$value).'</td>';
+            foreach ($columns as $col) {
+                echo '<td>'.s((string)$line[$col]).'</td>';
             }
             echo '<td><strong style="background:#'.$colors[$i].';color:'.($colors[$i]==='991B1B'?'white':'#172132').'">'.
                 $status.'</strong></td><td>'.$extra[$i].'</td></tr>';
