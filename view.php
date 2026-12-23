@@ -149,10 +149,18 @@ if (!$key && !$uid) {
                 ' | زنگ تفریح · '.$breaklabel($savedbreaks).' | کل زمان آموزشی · '.lca_duration($net).'</p>';
         }
         if ($can('edit')) {
+            $proposal = $w ? null : \local_connectattendance\schedule::suggest($s,$windows,$sessions,count($rooms)===1);
+            $initial = $w ?? $proposal;
+            if ($proposal) {
+                $savedbreaks = json_decode($proposal->breaktimes ?? '[]',true);
+                echo '<p class="alert alert-info">ساعت‌ها و زنگ‌های تفریح از جلسهٔ '.$date($proposal->timestart).
+                    ' پیشنهاد شده‌اند. آن‌ها را بررسی کنید و برای این جلسه تأیید کنید.</p>';
+                unset($missing[$key]);
+            }
             echo '<form class="lca-fields" method="post" action="'.$url()->out().'">
                 <input type="hidden" name="sesskey" value="'.sesskey().'">
-                <label>شروع رسمی<input required type="time" step="1" name="start" value="'.$clock($w->timestart??$s['a']).'"></label>
-                <label>پایان رسمی<input required type="time" step="1" name="end" value="'.$clock($w->timeend??$s['b']??($s['a']+3600)).'"></label>
+                <label>شروع رسمی<input required type="time" step="1" name="start" value="'.$clock($initial->timestart??$s['a']).'"></label>
+                <label>پایان رسمی<input required type="time" step="1" name="end" value="'.$clock($initial->timeend??$s['b']??($s['a']+3600)).'"></label>
                 <div id="lca-breaks">';
             foreach ($savedbreaks ?: [[null,null]] as [$p,$r]) {
                 echo '<div class="lca-break">
@@ -161,7 +169,7 @@ if (!$key && !$uid) {
                     <button type="button" class="btn btn-link">حذف زنگ تفریح</button></div>';
             }
             echo '</div><button type="button" class="btn btn-outline-primary" id="lca-add">افزودن زنگ تفریح</button>
-                <button class="btn btn-primary" name="save" value="1">ثبت ساعت و محاسبه</button></form>';
+                <button class="btn btn-primary" name="save" value="1">'.($proposal?'تأیید ساعت و محاسبه':'ثبت ساعت و محاسبه').'</button></form>';
             $PAGE->requires->js_init_code("var box=document.getElementById('lca-breaks');
                 var template=box.firstElementChild.cloneNode(true);
                 template.querySelectorAll('input').forEach(function(input){input.removeAttribute('value');});
@@ -215,7 +223,7 @@ if (!$key && !$uid) {
                 $status.'</strong></td><td>'.$extra[$i].'</td></tr>';
         }
         echo '</tbody></table></div>';
-    } else if (!$missing) {
+    } else if (!$missing && empty($proposal)) {
         echo '<p>ردیفی مطابق فیلترها و گروه کلاس پیدا نشد.</p>';
     }
 }

@@ -166,6 +166,7 @@ if ($save && isset($sessions[$key]) && data_submitted()) {
     } else {
         $record = (object)['cmid'=>$id,'sessionkey'=>$key,'timestart'=>$a,'timeend'=>$b];
         $record->breaktimes = json_encode($breaks);
+        $record->roomscoid = $s['sco'];
         if (isset($hours[$key])) {
             $record->id = $hours[$key];
             $DB->update_record('local_connectattendance',$record);

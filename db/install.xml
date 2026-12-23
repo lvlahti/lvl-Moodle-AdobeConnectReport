@@ -9,6 +9,7 @@
 <FIELD NAME="timestart" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
 <FIELD NAME="timeend" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
 <FIELD NAME="breaktimes" TYPE="text" NOTNULL="false" SEQUENCE="false"/>
+<FIELD NAME="roomscoid" TYPE="int" LENGTH="18" NOTNULL="false" SEQUENCE="false"/>
 </FIELDS>
 <KEYS>
 <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
